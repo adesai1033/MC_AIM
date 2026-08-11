@@ -1,0 +1,32 @@
+# Synthetic backends: runs anywhere, no game client, no OS permissions.
+# This is the dev-machine configuration.
+env:
+  decision_hz: 20.0
+  max_episode_steps: 600
+  input_backend: null_input   # NOTE: 'null' is YAML null; see config loader alias
+  detector: stub
+
+capture:
+  backend: synthetic
+  width: 640          # smaller than live: keeps synthetic rendering cheap
+  height: 360
+  fov_deg: 70.0
+
+audio:
+  backend: synthetic
+
+frame:
+  wide_size: 128
+  fovea_size: 96
+  fovea_source_size: 96
+  grayscale: false
+
+reward:
+  hit: 1.0
+  hurt: -1.0
+  aim_align: 0.3
+  low_charge_penalty: 0.05
+  range_band: [8.0, 25.0]
+
+server:
+  enabled: false

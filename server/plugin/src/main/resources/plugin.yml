@@ -1,0 +1,13 @@
+name: MCAim
+main: com.mcaim.MCAimPlugin
+version: 0.1.0
+api-version: 1.8
+description: Round management and optional privileged event logging for MC_AIM training.
+commands:
+  mcaim:
+    description: Round control. Usage: /mcaim <reset|setspawn a|b>
+    usage: /mcaim <reset|setspawn a|b>
+    permission: mcaim.admin
+permissions:
+  mcaim.admin:
+    default: op

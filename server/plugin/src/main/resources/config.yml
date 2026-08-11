@@ -1,0 +1,4 @@
+# Privileged hit/death logging for TRAINING-TIME reward computation only.
+# Never reaches the agent's observation. Enable only if the audio ding
+# detector proves too noisy in Phase 1 (see README).
+log-events: false

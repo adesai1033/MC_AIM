@@ -1,0 +1,35 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+
+# Recorded human play (Phase 0.5) -- large binaries, never in git.
+# Raw streams are stored outside version control by design; see README.
+data/
+recordings/
+*.mp4
+*.wav
+*.npz
+
+# Checkpoints and training artifacts
+checkpoints/
+runs/
+wandb/
+*.pt
+*.pth
+*.onnx
+
+# Server runtime -- the plugin source is tracked, the server is not.
+server/run/
+server/*/target/
+*.jar
+!server/plugin/src/**
+
+# Editors / OS
+.vscode/
+.idea/
+.DS_Store

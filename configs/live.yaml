@@ -1,0 +1,56 @@
+# Live 1.8 client on the Windows training box.
+#
+# Before first use, run the calibration stages:
+#   python scripts/smoke_live.py --capture-only
+#   python scripts/smoke_live.py --calibrate     -> sets action.deg_per_px
+#   python scripts/smoke_live.py --inject-only
+env:
+  decision_hz: 20.0
+  max_episode_steps: 2000
+  input_backend: windows
+  detector: stub          # swap to the trained detector in Phase 1
+
+capture:
+  backend: windows
+  monitor: 0
+  # region: [x0, y0, x1, y1]   # crop to the play area; omit for the full screen
+  width: 1280               # must match the client's actual render size
+  height: 720
+  fov_deg: 70.0             # must match the in-game FOV slider
+
+audio:
+  backend: windows
+  sample_rate: 48000
+  block_size: 1024
+  channels: 2
+  # device: null            # null => default speaker's loopback
+
+frame:
+  wide_size: 128
+  fovea_size: 96
+  fovea_source_size: 96
+  grayscale: false
+
+action:
+  # MEASURE THIS with --calibrate. A wrong value corrupts camera-motion
+  # compensation and therefore all target-velocity estimates.
+  deg_per_px: 0.15
+
+reward:
+  hit: 1.0
+  hurt: -1.0
+  win: 5.0
+  loss: -5.0
+  flight_min_ms: 150
+  flight_max_ms: 2000
+  aim_align: 0.3
+  aim_align_anneal_steps: 2000000
+  low_charge_penalty: 0.05
+  range_band: [8.0, 25.0]
+
+server:
+  enabled: true
+  host: 127.0.0.1         # move to the LAN address if the server runs elsewhere
+  rcon_port: 25575
+  rcon_password: changeme
+  reset_command: mcaim reset
