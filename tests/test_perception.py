@@ -2,8 +2,8 @@
 
 import numpy as np
 
-from mcaim.config import CaptureConfig, FrameConfig
 from mcaim.capture.synthetic import SyntheticWorld, drop_degrees, flight_time
+from mcaim.config import CaptureConfig, FrameConfig
 from mcaim.perception.geometry import AimGeometry
 from mcaim.perception.stub import ColorBlobDetector
 from mcaim.preprocess.frame import FramePreprocessor, centre_crop, resize_area

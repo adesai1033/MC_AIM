@@ -3,7 +3,7 @@
 import numpy as np
 import pytest
 
-from mcaim.action.space import IDX_DX, IDX_DY, IDX_USE
+from mcaim.action.space import IDX_DX, IDX_USE
 from mcaim.config import Config
 from mcaim.env.bow_env import BowPvPEnv
 

@@ -82,6 +82,9 @@ class AimConfig:
     # EMA factor for the reported angular rate. Frame-differencing noisy
     # positions is very noisy; any real implementation filters.
     rate_smoothing: float = 0.6
+    # Must match the trainer's discount for the shaping to be exactly
+    # potential-based; a mismatch reintroduces a small optimum shift.
+    gamma: float = 0.999
     # Terminate the episode after this many shots, so episodes stay short and
     # the agent gets frequent fresh geometry.
     shots_per_episode: int = 6
@@ -145,6 +148,7 @@ class AimEnv(gym.Env):
         self._pending: list[dict] = []
         self._bearing_rate = 0.0
         self._rate_ema = 0.0
+        self._prev_potential: float | None = None
         self._target_history: list[tuple[float, float, float]] = [
             (self.bearing, self.distance, 0.0)
         ]
@@ -261,6 +265,7 @@ class AimEnv(gym.Env):
             self.input.clear_charge()
 
         reward += self._resolve_arrows(credits)
+        reward += self._aim_shaping()
 
         self._step_idx += 1
         terminated = self._shots >= self.cfg.shots_per_episode
@@ -291,7 +296,7 @@ class AimEnv(gym.Env):
 
         err = self.aim_error_deg(charge_ticks)
         tol = ball.hit_tolerance_deg(self.distance)
-        reward += cfg.aim_align * math.exp(-err / 3.0)
+        reward += cfg.aim_align * math.exp(-err / 10.0)
         if charge_ticks < cfg.min_useful_charge_ticks:
             reward -= cfg.low_charge_penalty
 
@@ -303,6 +308,28 @@ class AimEnv(gym.Env):
             }
         )
         return reward
+
+    def _aim_potential(self) -> float:
+        """phi(s) = -w * min(aim_error, cap)/cap.  Zero when perfectly aimed."""
+        cfg = self.reward_cfg
+        if cfg.aim_potential <= 0.0:
+            return 0.0
+        err = min(self.aim_error_deg(ball.FULL_CHARGE_TICKS), cfg.aim_potential_cap_deg)
+        return -cfg.aim_potential * (err / cfg.aim_potential_cap_deg)
+
+    def _aim_shaping(self) -> float:
+        """Potential-based shaping: F = gamma*phi(s') - phi(s).
+
+        Pays for *reducing* aim error every step, so there is a usable gradient
+        even from a random policy pointing tens of degrees away. Being
+        potential-based (Ng et al. 1999), it leaves the optimal policy
+        unchanged -- unlike the release-time bonus, which needs annealing.
+        """
+        phi = self._aim_potential()
+        prev, self._prev_potential = self._prev_potential, phi
+        if prev is None:
+            return 0.0
+        return self.cfg.gamma * phi - prev
 
     def _resolve_arrows(self, credits: list[Credit]) -> float:
         """Deliver hit outcomes at the correct later time, credited backwards."""

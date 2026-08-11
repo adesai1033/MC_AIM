@@ -122,7 +122,6 @@ class DetectorNoise:
             return TargetGeometry.absent()
 
         b_yaw, b_pitch, b_range = self._bias
-        rng = self.rng
 
         yaw = truth.yaw_err + b_yaw + self._n(c.yaw_jitter_deg)
         pitch = truth.pitch_err + b_pitch + self._n(c.pitch_jitter_deg)

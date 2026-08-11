@@ -18,10 +18,10 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from ..action.space import IDX_DX, IDX_DY, IDX_USE
 from ..capture.synthetic import FULL_CHARGE_TICKS, drop_degrees, flight_time
 from ..config import Config
 from ..env.bow_env import BowPvPEnv
-from ..action.space import IDX_DX, IDX_DY, IDX_USE
 
 # Scalar vector layout: InputState(9) + HudState(3) + TargetGeometry(6).
 GEOM_OFFSET = 12

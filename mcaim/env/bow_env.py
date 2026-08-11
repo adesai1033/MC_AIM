@@ -37,7 +37,8 @@ from ..config import Config
 from ..perception.base import Detector
 from ..perception.geometry import AimGeometry, normalise_geometry
 from ..perception.stub import build_detector
-from ..preprocess.audio_events import AudioEventDetector, build_detector as build_audio_detector
+from ..preprocess.audio_events import AudioEventDetector
+from ..preprocess.audio_events import build_detector as build_audio_detector
 from ..preprocess.frame import FramePreprocessor
 from ..preprocess.hud import HudReader
 from ..types import (

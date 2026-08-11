@@ -1,0 +1,36 @@
+# MC_AIM dependencies.
+#
+# Always install into a virtual environment, never system Python:
+#
+#   macOS / Linux (dev):
+#     python3.11 -m venv .venv
+#     .venv/bin/pip install -r requirements.txt
+#
+#   Windows (runtime):
+#     py -3.11 -m venv .venv
+#     .venv\Scripts\pip install -r requirements.txt
+#
+# Windows-only packages carry environment markers, so this one file is safe to
+# install on either platform -- pip skips what does not apply. The macOS dev
+# machine runs the synthetic backends and needs none of them.
+
+# --- core: environment harness and aim training -----------------------------
+numpy>=1.26,<3
+gymnasium>=0.29
+pyyaml>=6.0
+
+# --- training ---------------------------------------------------------------
+torch>=2.2
+tensorboard>=2.15
+
+# --- Windows runtime: capture, audio loopback, input injection --------------
+# bettercam is the maintained fork of the unmaintained DXcam.
+bettercam>=1.0; sys_platform == "win32"
+# WASAPI loopback for game audio.
+soundcard>=0.4.2; sys_platform == "win32"
+# Fallback injector if raw SendInput turns out to be filtered by the game.
+pydirectinput>=1.0.4; sys_platform == "win32"
+
+# --- development ------------------------------------------------------------
+pytest>=8.0
+ruff>=0.5

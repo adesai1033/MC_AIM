@@ -19,9 +19,6 @@ import math
 import numpy as np
 
 from ..action.space import AgentAction
-from ..config import AudioConfig, CaptureConfig
-from ..types import AudioChunk, AudioEvent, AudioEventKind, Frame, now_ns
-from .base import AudioBackend, CaptureBackend
 
 # Ballistics live in mcaim.ballistics (accurate per-tick 1.8 integration with
 # drag). Re-exported here because callers historically imported them from this
@@ -37,6 +34,9 @@ from ..ballistics import (  # noqa: E402
     initial_speed,
     required_pitch_deg,
 )
+from ..config import AudioConfig, CaptureConfig
+from ..types import AudioChunk, AudioEvent, AudioEventKind, Frame, now_ns
+from .base import AudioBackend, CaptureBackend
 
 __all__ = [
     "FULL_CHARGE_TICKS", "MIN_FIRE_TICKS", "PLAYER_HEIGHT", "PLAYER_WIDTH",

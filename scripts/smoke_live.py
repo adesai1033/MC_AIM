@@ -82,8 +82,8 @@ def stage_calibrate(cfg) -> int:
     wrong value corrupts target-velocity estimates, so it is worth measuring
     rather than guessing.
     """
-    from mcaim.action.windows_input import WindowsInput
     from mcaim.action.space import AgentAction
+    from mcaim.action.windows_input import WindowsInput
 
     print("Point the crosshair at a distinctive landmark and do not touch the mouse.")
     _countdown("Focus the Minecraft window now.")
@@ -110,8 +110,8 @@ def stage_calibrate(cfg) -> int:
 
 def stage_inject(cfg) -> int:
     """The decisive test: does MC 1.8 honour SendInput at all?"""
-    from mcaim.action.windows_input import WindowsInput
     from mcaim.action.space import AgentAction
+    from mcaim.action.windows_input import WindowsInput
 
     _countdown("Focus the Minecraft window. Watch whether the view moves.")
 

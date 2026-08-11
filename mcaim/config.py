@@ -8,8 +8,8 @@ synthetic backends on macOS and a live 1.8 client on Windows.
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass, field, fields, is_dataclass
-from typing import Any, get_type_hints
 from pathlib import Path
+from typing import Any, get_type_hints
 
 import yaml
 
@@ -81,6 +81,18 @@ class RewardConfig:
     aim_align_anneal_steps: int = 2_000_000
     low_charge_penalty: float = 0.05
     min_useful_charge_ticks: int = 12
+    # Per-step potential over aim error: F = gamma*phi(s') - phi(s) with
+    # phi = -aim_potential * min(err, cap)/cap.
+    #
+    # This is the term that makes aiming learnable at all. A release-only
+    # bonus with an exp(-err/3) falloff is ~5e-5 at the tens-of-degrees errors
+    # a fresh policy starts with -- numerically no gradient, so the agent is
+    # left searching for a sub-degree target at random (measured: 1 hit per
+    # 1279 random shots). A potential on error instead pays for *reducing*
+    # error on every step, from any starting point, and being potential-based
+    # it provably leaves the optimal policy unchanged.
+    aim_potential: float = 0.5
+    aim_potential_cap_deg: float = 45.0
     # Potential-based range keeping: this one *is* PBRS and is safe to leave on.
     range_band: tuple[float, float] = (8.0, 25.0)
     range_potential: float = 0.1

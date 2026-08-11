@@ -3,7 +3,6 @@ import pytest
 
 from mcaim.action.space import (
     IDX_DX,
-    IDX_DY,
     IDX_USE,
     N_FACTORS,
     ActionSpec,

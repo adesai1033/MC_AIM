@@ -94,13 +94,20 @@ Two properties matter:
 
 ### Development (macOS/Linux — no game required)
 
+Always install into a virtual environment, never system Python:
+
 ```bash
 python3.11 -m venv .venv
-.venv/bin/pip install -e ".[dev]"
+.venv/bin/pip install -r requirements.txt
 
-.venv/bin/python -m pytest tests/           # 62 tests
+.venv/bin/python -m pytest tests/           # 107 tests
 .venv/bin/python scripts/smoke_synthetic.py # full loop, synthetic backends
+.venv/bin/python scripts/train_aim.py --smoke   # 30s training sanity run
 ```
+
+`requirements.txt` carries environment markers, so the same file is safe on
+either platform — pip skips the Windows-only capture/injection packages on
+macOS, where the synthetic backends need none of them.
 
 The synthetic world implements **real 1.8 arrow ballistics** — drop and flight
 time as functions of charge and range — so aiming is a genuine problem and hit
@@ -125,7 +132,7 @@ equations handed to it, which is precisely what the RL agent must learn.
 
 ```powershell
 py -3.11 -m venv .venv
-.venv\Scripts\pip install -e ".[windows,train]"
+.venv\Scripts\pip install -r requirements.txt
 ```
 
 Run the staged live test **in order** — each stage isolates one failure mode:
