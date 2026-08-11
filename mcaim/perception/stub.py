@@ -21,11 +21,19 @@ from .base import CLASS_OPPONENT, Detector
 
 
 class ColorBlobDetector(Detector):
-    """Finds the red opponent rectangle by colour dominance.
+    """Finds the synthetic magenta marker by colour dominance.
 
-    The HUD hearts are also red, so the bottom of the frame is excluded --
-    a small reminder that HUD elements are part of the visual field and will
-    confuse a naive detector on real frames too.
+    SYNTHETIC WORLD ONLY. This will NOT work on real Minecraft frames and is
+    not a prototype of anything -- it gets deleted in Phase 1.
+
+    Real players cannot be found by colour at all: skins are arbitrary, armour
+    changes appearance, and the damage tint briefly recolours everyone. The
+    marker is magenta specifically so that nothing here can be mistaken for a
+    colour rule that might transfer.
+
+    The bottom of the frame is still excluded, which is the one realistic
+    lesson this class carries: HUD elements are part of the visual field and
+    will distract a naive detector on real frames too.
     """
 
     def __init__(self, exclude_bottom_frac: float = 0.12, min_pixels: int = 12):
@@ -42,7 +50,8 @@ class ColorBlobDetector(Detector):
         r = region[..., 0].astype(np.int16)
         g = region[..., 1].astype(np.int16)
         b = region[..., 2].astype(np.int16)
-        mask = (r > 120) & (r - g > 60) & (r - b > 60)
+        # Magenta: red and blue both high, green low.
+        mask = (r > 120) & (b > 120) & (r - g > 60) & (b - g > 60)
 
         if mask.sum() < self.min_pixels:
             return []

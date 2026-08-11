@@ -23,33 +23,34 @@ from ..config import AudioConfig, CaptureConfig
 from ..types import AudioChunk, AudioEvent, AudioEventKind, Frame, now_ns
 from .base import AudioBackend, CaptureBackend
 
-# --- Minecraft 1.8 bow constants -------------------------------------------
-ARROW_MAX_SPEED = 60.0      # blocks/s at full charge (3.0 blocks/tick * 20)
-GRAVITY = 20.0              # blocks/s^2 (0.05 blocks/tick^2 * 400)
-FULL_CHARGE_TICKS = 20      # 1.0s to full draw
-MIN_FIRE_TICKS = 3          # below this the bow does not fire at all
-PLAYER_HEIGHT = 1.8         # blocks
-PLAYER_WIDTH = 0.6          # blocks
+# Ballistics live in mcaim.ballistics (accurate per-tick 1.8 integration with
+# drag). Re-exported here because callers historically imported them from this
+# module; new code should import from mcaim.ballistics directly.
+from ..ballistics import (  # noqa: E402
+    FULL_CHARGE_TICKS,
+    MIN_FIRE_TICKS,
+    PLAYER_HEIGHT,
+    PLAYER_WIDTH,
+    drop_degrees,
+    flight_time,
+    hit_tolerance_deg,
+    initial_speed,
+    required_pitch_deg,
+)
 
+__all__ = [
+    "FULL_CHARGE_TICKS", "MIN_FIRE_TICKS", "PLAYER_HEIGHT", "PLAYER_WIDTH",
+    "drop_degrees", "flight_time", "hit_tolerance_deg", "initial_speed",
+    "required_pitch_deg", "SyntheticWorld", "SyntheticCapture", "SyntheticAudio",
+    "TARGET_COLOUR",
+]
 
-def arrow_speed(charge_ticks: int) -> float:
-    """Initial arrow speed for a given draw duration."""
-    power = min(charge_ticks, FULL_CHARGE_TICKS) / FULL_CHARGE_TICKS
-    return ARROW_MAX_SPEED * power
-
-
-def flight_time(distance: float, charge_ticks: int) -> float:
-    v = arrow_speed(charge_ticks)
-    return distance / v if v > 1e-6 else float("inf")
-
-
-def drop_degrees(distance: float, charge_ticks: int) -> float:
-    """How far *above* the target you must aim, in degrees."""
-    t = flight_time(distance, charge_ticks)
-    if not math.isfinite(t):
-        return 0.0
-    drop = 0.5 * GRAVITY * t * t
-    return math.degrees(math.atan2(drop, distance))
+# Marker colour for the stand-in target. Deliberately magenta, NOT red:
+# red would collide with both the HUD hearts and Minecraft's damage tint,
+# and would wrongly imply that real players can be found by colour. They
+# cannot -- skins are arbitrary. This is an arbitrary marker for a toy
+# world, and the real detector (Phase 1) keys on learned shape, not colour.
+TARGET_COLOUR = (200, 40, 200)
 
 
 def wrap180(deg: float) -> float:
@@ -138,7 +139,7 @@ class SyntheticWorld:
         return wrap180(self.bearing + v_lat * t_flight)
 
     def required_pitch(self, charge_ticks: int = FULL_CHARGE_TICKS) -> float:
-        return -drop_degrees(self.distance, charge_ticks)
+        return required_pitch_deg(self.distance, charge_ticks)
 
     def aim_error_deg(self, charge_ticks: int = FULL_CHARGE_TICKS) -> float:
         dyaw = wrap180(self.cam_yaw - self.required_yaw())
@@ -147,7 +148,7 @@ class SyntheticWorld:
 
     def hit_tolerance_deg(self) -> float:
         """Angular half-width of the target at the current range."""
-        return math.degrees(math.atan2(PLAYER_WIDTH / 2, max(self.distance, 0.5)))
+        return hit_tolerance_deg(self.distance)
 
     def target_screen_box(self) -> tuple[float, float, float, float] | None:
         """Ground-truth bbox (x0, y0, x1, y1), or None if off-screen.
@@ -212,7 +213,7 @@ class SyntheticWorld:
             x0, x1 = max(0, x0), min(self.width, x1)
             y0, y1 = max(0, y0), min(self.height, y1)
             if x1 > x0 and y1 > y0:
-                img[y0:y1, x0:x1] = (200, 60, 60)
+                img[y0:y1, x0:x1] = TARGET_COLOUR
 
         # Crosshair at exact screen centre.
         ccx, ccy = self.width // 2, self.height // 2
