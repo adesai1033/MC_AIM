@@ -69,9 +69,21 @@ class ActionConfig:
 @dataclass
 class RewardConfig:
     hit: float = 1.0
+    # Weight hit credit by 1.8 arrow damage (speed at impact; critical bonus
+    # only at a full 20-tick draw), normalised so a point-blank full-charge
+    # non-crit hit is worth exactly `hit`. Off => every hit is worth `hit`,
+    # which erases the fast-weak vs slow-strong charge tradeoff.
+    damage_weighted_hits: bool = True
     hurt: float = -1.0
     win: float = 5.0
     loss: float = -5.0
+    # Per-step cost for holding no net lateral input, applied only in
+    # curriculum stages with require_movement. A stationary archer is an easy
+    # target; the sim cannot score *unpredictability* (that needs an opponent,
+    # i.e. self-play), but it can insist the agent keeps shooting while
+    # strafing. Fully avoidable, so it sets learning pressure, not the optimum
+    # hit-rate tradeoff.
+    stationary_penalty: float = 0.02
     # Arrow flight window for matching a ding back to a release.
     flight_min_ms: int = 150
     flight_max_ms: int = 2000

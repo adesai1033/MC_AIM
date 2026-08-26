@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import math
 
+from .. import ballistics as ball
 from ..config import RewardConfig
 from ..types import (
     AudioEvent,
@@ -138,9 +139,20 @@ class RewardComputer:
             dt = ev.t_ns - shot.release.t_ns
             if lo <= dt <= hi:
                 shot.resolved = True
+                amount = self.cfg.hit
+                if self.cfg.damage_weighted_hits:
+                    # The ding carries no damage information, but the charge
+                    # at release is proprioception and dominates damage.
+                    # Launch speed, not impact speed: the range this arrow
+                    # actually travelled is unknown here. (Unmatched dings
+                    # still fall back to a flat `hit` -- no shot, no charge.)
+                    amount *= (
+                        ball.launch_damage(shot.release.charge_ticks)
+                        / ball.FULL_CHARGE_BASE_DAMAGE
+                    )
                 return Credit(
                     step_idx=shot.release.step_idx,
-                    amount=self.cfg.hit,
+                    amount=amount,
                     reason=f"hit_ding+{dt / 1e6:.0f}ms",
                 )
         return None

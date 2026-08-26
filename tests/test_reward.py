@@ -6,6 +6,9 @@ audio detector's precision before suspecting this module.
 
 import math
 
+import pytest
+
+from mcaim import ballistics as b
 from mcaim.config import RewardConfig
 from mcaim.env.reward import RewardComputer, potential_range
 from mcaim.types import AudioEvent, AudioEventKind, ReleaseEvent
@@ -29,6 +32,35 @@ def test_ding_credits_the_release_step_not_the_current_one():
     assert immediate == 0.0, "hit must not be paid to the current step"
     assert len(credits) == 1
     assert credits[0].step_idx == 10
+    # Damage-weighted: a full draw is critical, worth 8/6 of the base hit.
+    expected = RewardConfig().hit * b.launch_damage(20) / b.FULL_CHARGE_BASE_DAMAGE
+    assert credits[0].amount == pytest.approx(expected)
+
+
+def test_hit_credit_is_damage_weighted_by_charge():
+    """A quick shot that connects is worth less than a full-charge crit."""
+    rc = RewardComputer(RewardConfig())
+    t0 = 1_000_000_000
+    rc.on_release(_release(step_idx=1, t_ns=t0, charge=6))
+    rc.on_release(_release(step_idx=9, t_ns=t0 + 400 * MS, charge=20))
+
+    _, weak = rc.on_events(
+        [AudioEvent(t_ns=t0 + 300 * MS, kind=AudioEventKind.HIT_DING)], step_idx=8
+    )
+    _, strong = rc.on_events(
+        [AudioEvent(t_ns=t0 + 900 * MS, kind=AudioEventKind.HIT_DING)], step_idx=20
+    )
+    assert weak[0].amount < strong[0].amount
+    assert strong[0].amount > RewardConfig().hit, "crit bonus exceeds the base hit"
+
+
+def test_damage_weighting_can_be_disabled():
+    rc = RewardComputer(RewardConfig(damage_weighted_hits=False))
+    t0 = 1_000_000_000
+    rc.on_release(_release(step_idx=1, t_ns=t0, charge=6))
+    _, credits = rc.on_events(
+        [AudioEvent(t_ns=t0 + 300 * MS, kind=AudioEventKind.HIT_DING)], step_idx=8
+    )
     assert credits[0].amount == RewardConfig().hit
 
 

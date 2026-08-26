@@ -13,8 +13,23 @@ from mcaim import ballistics as b
 
 def test_full_charge_speed_matches_1_8():
     assert b.initial_speed(20) == pytest.approx(3.0)
-    assert b.initial_speed(10) == pytest.approx(1.5)
     assert b.initial_speed(0) == 0.0
+
+
+def test_power_curve_matches_item_bow_not_linear():
+    """1.8 power is (f^2 + 2f)/3, not t/20 -- mid-draw arrows are slower than
+    linear scaling claims, and a policy trained on the wrong curve would
+    undershoot every partial-charge shot in the real game."""
+    assert b.charge_power(10) == pytest.approx((0.5**2 + 2 * 0.5) / 3.0)  # 0.4167
+    assert b.charge_power(10) < 0.5, "vanilla mid-draw is below linear"
+    assert b.initial_speed(10) == pytest.approx(1.25)
+    assert b.charge_power(20) == pytest.approx(1.0)
+
+
+def test_min_fire_ticks_matches_the_vanilla_power_cutoff():
+    """ItemBow refuses to fire below power 0.1; that is exactly 3 ticks."""
+    assert b.charge_power(b.MIN_FIRE_TICKS) >= 0.1
+    assert b.charge_power(b.MIN_FIRE_TICKS - 1) < 0.1
 
 
 def test_charge_is_clamped_at_full_draw():
@@ -102,6 +117,31 @@ def test_hit_tolerance_shrinks_with_range():
     assert b.hit_tolerance_deg(10) > b.hit_tolerance_deg(30)
     # A player is genuinely a sub-degree target at typical bow range.
     assert b.hit_tolerance_deg(20) < 1.0
+
+
+def test_full_draw_is_critical_and_partial_is_not():
+    assert b.is_critical(20) and b.is_critical(30)
+    assert not b.is_critical(19)
+
+
+def test_damage_matches_1_8_at_point_blank():
+    """ceil(3.0 speed * 2.0) = 6, crit adds E[nextInt(5)] = 2 -> 8 expected."""
+    assert b.launch_damage(20) == pytest.approx(8.0)
+    assert b.expected_damage(5.0, 20) == pytest.approx(8.0)
+    assert b.launch_damage(b.MIN_FIRE_TICKS - 1) == 0.0
+    assert b.expected_damage(20.0, b.MIN_FIRE_TICKS - 1) == 0.0
+
+
+def test_damage_rewards_charging():
+    """The fast-weak vs slow-strong tradeoff the reward weighting exists for."""
+    damages = [b.expected_damage(15.0, t) for t in (4, 8, 12, 19, 20)]
+    assert all(x <= y for x, y in zip(damages, damages[1:]))
+    # The critical bonus is a step at exactly full draw, not a slope.
+    assert b.expected_damage(15.0, 20) > b.expected_damage(15.0, 19) + 1.0
+
+
+def test_damage_decays_with_range_via_drag():
+    assert b.expected_damage(60.0, 20) < b.expected_damage(5.0, 20)
 
 
 def test_solver_is_cached():

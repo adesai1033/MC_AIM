@@ -100,7 +100,7 @@ Always install into a virtual environment, never system Python:
 python3.11 -m venv .venv
 .venv/bin/pip install -r requirements.txt
 
-.venv/bin/python -m pytest tests/           # 107 tests
+.venv/bin/python -m pytest tests/           # 121 tests
 .venv/bin/python scripts/smoke_synthetic.py # full loop, synthetic backends
 .venv/bin/python scripts/train_aim.py --smoke   # 30s training sanity run
 ```
@@ -168,7 +168,7 @@ from the server plugin instead — swaps one class behind `AudioEventDetector`.
 
 ---
 
-## Two corrections to the original design
+## Three corrections to the original design
 
 **1. Health and hotbar are vision features, not proprioception.** Only charge
 duration and held-key state are truly derivable from own inputs. Health,
@@ -183,6 +183,15 @@ the optimum. It is therefore **annealed to zero** over training
 (`RewardConfig.aim_align_anneal_steps`). Range-band keeping *is* expressible as
 PBRS and is implemented that way — `test_range_shaping_is_potential_based`
 asserts a closed loop in state sums to zero.
+
+**3. Bow power is `(f² + 2f)/3`, not `t/20`.** That is what
+`ItemBow.onPlayerStoppedUsing` actually computes, and it matters for transfer:
+both reach full power at 20 ticks, but mid-draw differs a lot (10 ticks is
+0.42, not 0.5), so a policy trained on the linear curve would undershoot every
+partial-charge shot in the real game. Alongside it, hit rewards are now
+weighted by real 1.8 damage — `ceil(2 × impact speed)`, with the critical
+bonus only at an exactly-full draw — so the agent faces the genuine fast-weak
+vs slow-strong charge tradeoff instead of a flat reward per hit.
 
 ---
 

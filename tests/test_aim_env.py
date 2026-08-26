@@ -3,7 +3,7 @@
 import numpy as np
 import pytest
 
-from mcaim.action.space import IDX_USE
+from mcaim.action.space import IDX_FORWARD, IDX_LEFT, IDX_RIGHT, IDX_USE
 from mcaim.config import Config
 from mcaim.env.aim_env import CURRICULUM, SCALAR_LEN, AimConfig, AimEnv
 from mcaim.env.bow_env import BowPvPEnv
@@ -117,8 +117,15 @@ def test_curriculum_stages_get_progressively_harder():
             or nxt.range_max > prev.range_max
             or nxt.range_drift > prev.range_drift
             or nxt.strafe_period < prev.strafe_period
+            or (nxt.require_movement and not prev.require_movement)
         )
         assert harder, f"{nxt.name} is not harder than {prev.name}"
+
+
+def test_final_stage_requires_movement():
+    """Shooting on the move is the bridge from pure aim to dodging."""
+    assert CURRICULUM[-1].require_movement
+    assert not any(st.require_movement for st in CURRICULUM[:-1])
 
 
 def test_stationary_stages_have_no_lateral_motion():
@@ -128,6 +135,98 @@ def test_stationary_stages_have_no_lateral_motion():
     for _ in range(50):
         env.step(env.action_spec.noop())
     assert env.bearing == pytest.approx(start)
+
+
+# --- own movement -----------------------------------------------------------
+def test_strafing_moves_the_shooter_and_shifts_the_bearing(env):
+    """A/D translate the agent: strafing right swings the target's bearing
+    left, which is the relative rate the lead solution must absorb."""
+    env.reset(seed=0)
+    start = env.bearing
+    right = env.action_spec.noop()
+    right[IDX_RIGHT] = 1
+    for _ in range(10):
+        env.step(right)
+    assert env.bearing < start
+
+    left = env.action_spec.noop()
+    left[IDX_LEFT] = 1
+    for _ in range(20):
+        env.step(left)
+    assert env.bearing > start
+
+
+def test_walking_forward_closes_range_within_stage_bounds(env):
+    env.reset(seed=0)
+    start = env.distance
+    fwd = env.action_spec.noop()
+    fwd[IDX_FORWARD] = 1
+    for _ in range(200):
+        env.step(fwd)
+    assert env.distance < start
+    assert env.distance >= env.stage.range_min, "stage bounds act as walls"
+
+
+def test_drawing_the_bow_slows_movement(env):
+    """1.8 cuts movement input to 20% while using an item; strafing while
+    charging must be slower than strafing free."""
+    env.reset(seed=0)
+    strafe = env.action_spec.noop()
+    strafe[IDX_RIGHT] = 1
+    for _ in range(10):
+        env.step(strafe)
+    free = abs(env.bearing - env._target_history[-11][0])
+
+    env.reset(seed=0)
+    strafe_charging = env.action_spec.noop()
+    strafe_charging[IDX_RIGHT] = 1
+    strafe_charging[IDX_USE] = 1
+    for _ in range(10):
+        env.step(strafe_charging)
+    drawing = abs(env.bearing - env._target_history[-11][0])
+
+    assert drawing < free * 0.5
+
+
+def test_stationary_penalty_applies_only_in_the_mobile_stage():
+    mobile = AimEnv(AimConfig(stage=len(CURRICULUM) - 1))
+    mobile.reset(seed=0)
+    # First step: shaping is zero (no previous potential), no release --
+    # the only reward term left is the stationary penalty.
+    _, r_still, _, _, _ = mobile.step(mobile.action_spec.noop())
+    assert r_still == pytest.approx(-mobile.reward_cfg.stationary_penalty)
+
+    mobile.reset(seed=0)
+    strafe = mobile.action_spec.noop()
+    strafe[IDX_LEFT] = 1
+    _, r_moving, _, _, _ = mobile.step(strafe)
+    assert r_moving == pytest.approx(0.0), "moving avoids the penalty entirely"
+
+    still_ok = AimEnv(AimConfig(stage=0))
+    still_ok.reset(seed=0)
+    _, r_stage0, _, _, _ = still_ok.step(still_ok.action_spec.noop())
+    assert r_stage0 == pytest.approx(0.0), "earlier stages allow standing still"
+
+
+# --- damage weighting -------------------------------------------------------
+def test_hit_credit_scales_with_charge(env):
+    """Full-charge crits are worth more than quick shots -- the reason to draw."""
+    env.reset(seed=0)
+    hold = env.action_spec.noop()
+    hold[IDX_USE] = 1
+
+    for _ in range(12):
+        env.step(hold)
+    env.step(env.action_spec.noop())  # release at 12 ticks
+    weak_credit = env._pending[-1]["credit"]
+
+    for _ in range(20):
+        env.step(hold)
+    env.step(env.action_spec.noop())  # release at full draw
+    full_credit = env._pending[-1]["credit"]
+
+    assert weak_credit < full_credit
+    assert full_credit > env.reward_cfg.hit, "critical bonus exceeds the base hit"
 
 
 # --- noise model -----------------------------------------------------------

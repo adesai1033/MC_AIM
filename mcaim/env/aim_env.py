@@ -1,7 +1,8 @@
 """Stage A: fast, scalars-only aim training. No rendering, no game.
 
 Isolates the one skill that has no analogue in melee PvP -- ballistic aiming:
-compensating arrow drop, leading a moving target, and choosing when to release.
+compensating arrow drop, leading a moving target, choosing when to release,
+and (in the final stage) doing all of it while strafing yourself.
 
 Why this exists as a separate env
 ---------------------------------
@@ -58,6 +59,9 @@ class Stage:
     strafe_amp: float       # blocks/s of lateral speed, 0 = stationary
     strafe_period: float    # seconds per direction change; large = steady
     range_drift: float = 0.0  # blocks/s of closing or opening
+    # Charge stationary_penalty whenever no net lateral key is held. WASD
+    # moves the agent in every stage; this stage additionally insists on it.
+    require_movement: bool = False
 
 
 CURRICULUM: tuple[Stage, ...] = (
@@ -67,6 +71,12 @@ CURRICULUM: tuple[Stage, ...] = (
     Stage("lateral_fast", 12.0, 25.0, 4.3, 4.0),      # 4.3 b/s = sprint speed
     Stage("strafing", 10.0, 28.0, 4.3, 1.5),
     Stage("strafing_drift", 8.0, 32.0, 4.3, 1.2, range_drift=2.0),
+    # Shooting on the move: the agent must keep strafing (own lateral velocity
+    # now perturbs the lead solution) while everything above stays in play.
+    # Real dodging -- reading an opponent's draw -- needs pixels and an
+    # opponent, and arrives with self-play; this stage builds its foundation.
+    Stage("mobile_archer", 8.0, 32.0, 4.3, 1.2, range_drift=2.0,
+          require_movement=True),
 )
 
 
@@ -157,7 +167,7 @@ class AimEnv(gym.Env):
         return self._observe(), {"stage": st.name}
 
     # -- world -------------------------------------------------------------
-    def _advance_target(self) -> None:
+    def _advance_world(self, decoded) -> None:
         st = self.stage
         prev_bearing = self.bearing
 
@@ -173,6 +183,23 @@ class AimEnv(gym.Env):
             if not (st.range_min <= self.distance <= st.range_max):
                 self.distance = float(np.clip(self.distance, st.range_min, st.range_max))
                 self._drift_sign *= -1.0
+
+        # Own movement. Drawing slows you to 20% of walk speed in 1.8, which
+        # is why strafe-while-charging is a skill and not free. Strafing right
+        # translates the shooter right, so the target's bearing swings left --
+        # the relative angular rate the lead must account for. (The small
+        # orbit-induced range change is second-order and ignored; sprint and
+        # jump have no effect here.)
+        speed = ball.WALK_SPEED * (ball.USE_ITEM_SLOWDOWN if decoded.use else 1.0)
+        v_strafe = (float(decoded.right) - float(decoded.left)) * speed
+        if v_strafe:
+            self.bearing -= math.degrees(v_strafe * self.dt / max(self.distance, 1.0))
+        v_advance = (float(decoded.forward) - float(decoded.back)) * speed
+        if v_advance:
+            # Stage bounds act as arena walls so the curriculum's range band holds.
+            self.distance = float(
+                np.clip(self.distance - v_advance * self.dt, st.range_min, st.range_max)
+            )
 
         self._bearing_rate = _wrap180(self.bearing - prev_bearing) / self.dt
         self._t += self.dt
@@ -255,10 +282,14 @@ class AimEnv(gym.Env):
         self.input.apply(decoded)
         released = was_using and not decoded.use
 
-        self._advance_target()
+        self._advance_world(decoded)
 
         reward = 0.0
         credits: list[Credit] = []
+
+        if self.stage.require_movement and decoded.left == decoded.right:
+            # No net strafe input this step: standing still is an easy target.
+            reward -= self.reward_cfg.stationary_penalty
 
         if released:
             reward += self._on_release(charge_at_release)
@@ -300,11 +331,22 @@ class AimEnv(gym.Env):
         if charge_ticks < cfg.min_useful_charge_ticks:
             reward -= cfg.low_charge_penalty
 
+        # Hit credit scales with real 1.8 damage: impact speed (drag included)
+        # with the critical bonus only at a full draw. A quick shot is worth
+        # ~0.3-0.5, a full-charge crit ~1.33 -- the charge-management tradeoff.
+        credit = cfg.hit
+        if cfg.damage_weighted_hits:
+            credit *= (
+                ball.expected_damage(self.distance, charge_ticks)
+                / ball.FULL_CHARGE_BASE_DAMAGE
+            )
+
         self._pending.append(
             {
                 "resolve_at": self._t + ball.flight_time(self.distance, charge_ticks),
                 "hit": err <= tol,
                 "step_idx": self._step_idx,
+                "credit": credit,
             }
         )
         return reward
@@ -340,7 +382,7 @@ class AimEnv(gym.Env):
                 if arrow["hit"]:
                     self.stats["hits"] += 1
                     credits.append(
-                        Credit(arrow["step_idx"], self.reward_cfg.hit, "hit")
+                        Credit(arrow["step_idx"], arrow["credit"], "hit")
                     )
         return reward
 

@@ -27,21 +27,39 @@ from functools import lru_cache
 DRAG = 0.99                 # per-tick velocity multiplier in air
 GRAVITY_PER_TICK = 0.05     # blocks/tick^2
 FULL_CHARGE_TICKS = 20      # 1.0s to full draw
-MIN_FIRE_TICKS = 3          # below this the bow does not fire
+MIN_FIRE_TICKS = 3          # below this the bow does not fire (power < 0.1)
 MAX_SPEED_PER_TICK = 3.0    # blocks/tick at full charge
 TICKS_PER_SECOND = 20.0
 
 PLAYER_HEIGHT = 1.8
 PLAYER_WIDTH = 0.6
 
+ARROW_BASE_DAMAGE = 2.0     # EntityArrow.damage: hit deals ceil(impact_speed * this)
+# Point-blank, full-charge, non-critical damage -- the normaliser that makes
+# "one solid body shot" worth exactly RewardConfig.hit.
+FULL_CHARGE_BASE_DAMAGE = math.ceil(MAX_SPEED_PER_TICK * ARROW_BASE_DAMAGE)
+
+WALK_SPEED = 4.317          # blocks/s
+USE_ITEM_SLOWDOWN = 0.2     # movement-input multiplier while drawing (or eating)
+
 
 def charge_power(charge_ticks: int) -> float:
-    """Draw fraction in [0, 1].
+    """Draw power in [0, 1].
 
-    1.8 computes power as t/20 clamped to 1, where t is ticks held. Below
-    MIN_FIRE_TICKS the bow does not fire at all.
+    1.8 (ItemBow.onPlayerStoppedUsing): f = t/20, power = (f^2 + 2f)/3 capped
+    at 1 -- NOT linear t/20. Both reach full power at 20 ticks, but mid-draw
+    differs a lot (10 ticks is 0.42, not 0.5), and a policy trained on the
+    wrong curve would systematically undershoot partial-charge shots in the
+    real game. The vanilla no-fire cutoff is power < 0.1, which is exactly
+    ticks < MIN_FIRE_TICKS.
     """
-    return min(max(charge_ticks, 0), FULL_CHARGE_TICKS) / FULL_CHARGE_TICKS
+    f = max(charge_ticks, 0) / FULL_CHARGE_TICKS
+    return min((f * f + 2.0 * f) / 3.0, 1.0)
+
+
+def is_critical(charge_ticks: int) -> bool:
+    """A full draw (power capped at 1.0) fires a critical arrow in 1.8."""
+    return charge_power(charge_ticks) >= 1.0
 
 
 def initial_speed(charge_ticks: int) -> float:
@@ -180,3 +198,72 @@ def max_range(charge_ticks: int = FULL_CHARGE_TICKS) -> float:
 def hit_tolerance_deg(distance: float) -> float:
     """Angular half-width of a player-sized target at ``distance``."""
     return math.degrees(math.atan2(PLAYER_WIDTH / 2.0, max(distance, 0.5)))
+
+
+# --- damage -----------------------------------------------------------------
+# 1.8 (EntityArrow.onUpdate on entity collision):
+#     damage = ceil(|velocity| * 2.0)
+#     if critical: damage += rand.nextInt(damage/2 + 2)     # 0 .. damage/2+1
+# so damage scales with speed at IMPACT (drag has been eating it every tick),
+# and only an exactly-full draw gets the critical bonus.
+
+
+def _damage_from_speed(speed: float, critical: bool) -> float:
+    base = math.ceil(ARROW_BASE_DAMAGE * speed)
+    dmg = float(base)
+    if critical:
+        dmg += (base // 2 + 1) / 2.0  # E[nextInt(base/2 + 2)]
+    return dmg
+
+
+@lru_cache(maxsize=8192)
+def _impact_speed(distance_q: int, charge_ticks: int) -> float:
+    """Velocity magnitude (blocks/tick) when the arrow reaches ``distance``
+    along its solved arc -- the speed 1.8 computes damage from.
+
+    Returns 0 when the target is simply out of range for this charge: the
+    elevation solver caps at 60 degrees, and past max range the "arc" crosses
+    the target distance hundreds of blocks below the target while free-falling
+    -- fast, but nowhere near anything it could damage.
+    """
+    distance = distance_q / 10.0
+    if distance <= 0.0 or charge_ticks < MIN_FIRE_TICKS:
+        return 0.0
+    v0 = initial_speed(charge_ticks)
+    rad = math.radians(required_elevation_deg(distance, charge_ticks))
+    vx, vy = v0 * math.cos(rad), v0 * math.sin(rad)
+    x = y = 0.0
+    for _ in range(400):
+        speed = math.hypot(vx, vy)
+        x += vx
+        y += vy
+        if x >= distance:
+            return speed if y > -PLAYER_HEIGHT else 0.0
+        vx *= DRAG
+        vy = vy * DRAG - GRAVITY_PER_TICK
+    return 0.0
+
+
+def expected_damage(distance: float, charge_ticks: int = FULL_CHARGE_TICKS) -> float:
+    """Expected 1.8 arrow damage for a hit at ``distance``.
+
+    Half-hearts: ~8.0 for a full-charge critical up close, sliding down with
+    range as drag bleeds speed, and much less for quick shots (2-3 at low
+    draw). This is the number hit rewards are weighted by, so the agent faces
+    the real fast-weak vs slow-strong tradeoff.
+    """
+    if charge_ticks < MIN_FIRE_TICKS:
+        return 0.0
+    speed = _impact_speed(int(round(distance * 10)), int(charge_ticks))
+    return _damage_from_speed(speed, is_critical(charge_ticks))
+
+
+def launch_damage(charge_ticks: int) -> float:
+    """Expected damage from launch speed, ignoring in-flight drag decay.
+
+    For reward paths where the range the arrow actually travelled is unknown
+    (a hit ding carries no distance); charge dominates damage anyway.
+    """
+    if charge_ticks < MIN_FIRE_TICKS:
+        return 0.0
+    return _damage_from_speed(initial_speed(charge_ticks), is_critical(charge_ticks))

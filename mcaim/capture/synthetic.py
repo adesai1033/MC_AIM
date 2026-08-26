@@ -29,6 +29,7 @@ from ..ballistics import (  # noqa: E402
     PLAYER_HEIGHT,
     PLAYER_WIDTH,
     drop_degrees,
+    expected_damage,
     flight_time,
     hit_tolerance_deg,
     initial_speed,
@@ -128,6 +129,8 @@ class SyntheticWorld:
                 "resolve_at": self.t + t_flight,
                 "hit": err <= tol,
                 "aim_error": err,
+                # Real 1.8 damage: impact speed after drag, crit at full draw.
+                "damage": expected_damage(self.distance, charge_ticks),
             }
         )
 
@@ -181,7 +184,7 @@ class SyntheticWorld:
             if self.t >= arrow["resolve_at"]:
                 self._arrows.remove(arrow)
                 if arrow["hit"]:
-                    self.opponent_health = max(0.0, self.opponent_health - 5.0)
+                    self.opponent_health = max(0.0, self.opponent_health - arrow["damage"])
                     self._pending_events.append(
                         AudioEvent(now_ns(), AudioEventKind.HIT_DING, 1.0)
                     )
