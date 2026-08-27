@@ -54,9 +54,13 @@ class PPOAimConfig:
     use_gru: bool = True
     seed: int = 1
     device: str = "auto"
-    # Curriculum: advance when the recent hit rate clears this bar.
+    # Curriculum: advance when the recent hit rate clears the current stage's
+    # bar (``Stage.advance_hit_rate``, calibrated per stage against the
+    # scripted oracle's noise-limited ceiling). Set this to force one flat bar
+    # across every stage instead -- ablations only; a flat bar high enough to
+    # be meaningful early is unreachable on the fast-target stages.
     curriculum: bool = True
-    advance_hit_rate: float = 0.45
+    advance_hit_rate: float | None = None
     advance_min_shots: int = 300
     start_stage: int = 0
     log_every: int = 10
@@ -285,8 +289,10 @@ def train(
         shots, hits = envs.totals
         stats.hit_rate = hits / shots if shots else 0.0
 
+        advance_bar = (cfg.advance_hit_rate if cfg.advance_hit_rate is not None
+                       else CURRICULUM[stats.stage].advance_hit_rate)
         if cfg.curriculum and shots >= cfg.advance_min_shots and \
-                stats.hit_rate >= cfg.advance_hit_rate and \
+                stats.hit_rate >= advance_bar and \
                 stats.stage < len(CURRICULUM) - 1:
             stats.stage += 1
             envs.set_stage(stats.stage)

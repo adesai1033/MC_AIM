@@ -45,7 +45,11 @@ def main() -> int:
     ap.add_argument("--clean", action="store_true", help="disable detector noise")
     ap.add_argument("--harsh", action="store_true", help="pessimistic detector noise")
     ap.add_argument("--smoke", action="store_true", help="tiny run to verify the loop")
-    ap.add_argument("--out", default="checkpoints/aim")
+    # Smoke runs get their own directory so a quick sanity check can never
+    # clobber the checkpoint of a real multi-hour run.
+    ap.add_argument("--out", default=None,
+                    help="output dir (default: checkpoints/aim, or "
+                         "checkpoints/aim_smoke with --smoke)")
     ap.add_argument("--tensorboard", action="store_true")
     args = ap.parse_args()
 
@@ -80,7 +84,9 @@ def main() -> int:
 
     agent, stats = train(cfg, noise=noise)
 
-    out = Path(args.out)
+    out = Path(args.out if args.out
+               else "checkpoints/aim_smoke" if args.smoke
+               else "checkpoints/aim")
     out.mkdir(parents=True, exist_ok=True)
     torch.save(
         {"model": agent.state_dict(), "nvec": agent.nvec.tolist(),
