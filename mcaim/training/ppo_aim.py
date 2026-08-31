@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import time
 from dataclasses import dataclass, field
+from pathlib import Path
 
 import numpy as np
 import torch
@@ -64,6 +65,17 @@ class PPOAimConfig:
     advance_min_shots: int = 300
     start_stage: int = 0
     log_every: int = 10
+    # Periodic checkpointing: every N updates, write <checkpoint_dir>/latest.pt
+    # via an atomic replace, so an interrupted multi-hour run loses minutes of
+    # progress instead of all of it. None disables.
+    checkpoint_dir: str | None = None
+    checkpoint_every: int = 25
+    # Warm start: load model weights from a save_checkpoint file and pick the
+    # curriculum up at the stage it had reached. Optimizer state, LR schedule
+    # and the step counter start fresh -- total_timesteps is the *additional*
+    # budget, and the entropy/LR annealing restarts, which is acceptable for
+    # continuing a killed run but makes resumed and unbroken runs differ.
+    resume_from: str | None = None
 
 
 @dataclass
@@ -132,6 +144,26 @@ class VecAimEnv:
         return shots, hits
 
 
+def save_checkpoint(path: Path, agent: AimActorCritic, use_gru: bool,
+                    stats: TrainStats) -> None:
+    """Write a checkpoint via tmp-file + atomic replace.
+
+    A kill mid-write leaves the previous checkpoint intact rather than a
+    half-written file torch.load cannot read.
+    """
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + ".tmp")
+    torch.save(
+        {"model": agent.state_dict(), "nvec": agent.nvec.tolist(),
+         "use_gru": use_gru, "obs_dim": agent.trunk[0].in_features,
+         "update": stats.updates, "global_step": stats.global_step,
+         "stage": stats.stage, "hit_rate": stats.hit_rate,
+         "history": stats.history},
+        tmp,
+    )
+    tmp.replace(path)
+
+
 def train(
     cfg: PPOAimConfig | None = None,
     noise: NoiseConfig | None = None,
@@ -168,6 +200,22 @@ def train(
     state = agent.initial_state(N, device)
 
     stats = TrainStats(stage=cfg.start_stage)
+
+    if cfg.resume_from:
+        ckpt = torch.load(cfg.resume_from, map_location=device, weights_only=True)
+        if ckpt["use_gru"] != cfg.use_gru or ckpt["obs_dim"] != obs_dim:
+            raise ValueError(
+                f"checkpoint {cfg.resume_from} was trained with "
+                f"use_gru={ckpt['use_gru']}, obs_dim={ckpt['obs_dim']}; "
+                f"config wants use_gru={cfg.use_gru}, obs_dim={obs_dim}")
+        agent.load_state_dict(ckpt["model"])
+        stats.stage = max(cfg.start_stage, int(ckpt.get("stage", 0)))
+        envs.set_stage(stats.stage)
+        if progress:
+            print(f"resumed {cfg.resume_from}: update {ckpt.get('update', '?')}, "
+                  f"step {ckpt.get('global_step', '?'):,}, "
+                  f"stage {stats.stage} ({CURRICULUM[stats.stage].name})")
+
     num_updates = cfg.total_timesteps // (N * T)
     start = time.perf_counter()
 
@@ -329,6 +377,10 @@ def train(
                 f"R {row['mean_reward']:+.4f} | ent {row['entropy']:.2f} | "
                 f"{row['sps']:,} sps"
             )
+
+        if cfg.checkpoint_dir and update % cfg.checkpoint_every == 0:
+            save_checkpoint(Path(cfg.checkpoint_dir) / "latest.pt",
+                            agent, cfg.use_gru, stats)
 
         if shots > 4000:  # keep the hit-rate window recent
             envs.reset_stats()

@@ -24,10 +24,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-import torch  # noqa: E402
-
 from mcaim.perception.noise import NoiseConfig  # noqa: E402
-from mcaim.training.ppo_aim import PPOAimConfig, train  # noqa: E402
+from mcaim.training.ppo_aim import PPOAimConfig, save_checkpoint, train  # noqa: E402
 
 
 def main() -> int:
@@ -45,6 +43,10 @@ def main() -> int:
     ap.add_argument("--clean", action="store_true", help="disable detector noise")
     ap.add_argument("--harsh", action="store_true", help="pessimistic detector noise")
     ap.add_argument("--smoke", action="store_true", help="tiny run to verify the loop")
+    ap.add_argument("--resume", nargs="?", const="auto", default=None, metavar="CKPT",
+                    help="warm-start weights + curriculum stage from a checkpoint "
+                         "(bare --resume uses <out>/latest.pt); --timesteps is the "
+                         "additional budget")
     # Smoke runs get their own directory so a quick sanity check can never
     # clobber the checkpoint of a real multi-hour run.
     ap.add_argument("--out", default=None,
@@ -52,6 +54,10 @@ def main() -> int:
                          "checkpoints/aim_smoke with --smoke)")
     ap.add_argument("--tensorboard", action="store_true")
     args = ap.parse_args()
+
+    out = Path(args.out if args.out
+               else "checkpoints/aim_smoke" if args.smoke
+               else "checkpoints/aim")
 
     cfg = PPOAimConfig(
         total_timesteps=60_000 if args.smoke else args.timesteps,
@@ -64,6 +70,10 @@ def main() -> int:
         curriculum=not args.no_curriculum,
         start_stage=args.stage,
         log_every=2 if args.smoke else 10,
+        checkpoint_dir=str(out),
+        resume_from=(None if args.resume is None
+                     else str(out / "latest.pt") if args.resume == "auto"
+                     else args.resume),
     )
     noise = (
         NoiseConfig.clean() if args.clean
@@ -84,15 +94,7 @@ def main() -> int:
 
     agent, stats = train(cfg, noise=noise)
 
-    out = Path(args.out if args.out
-               else "checkpoints/aim_smoke" if args.smoke
-               else "checkpoints/aim")
-    out.mkdir(parents=True, exist_ok=True)
-    torch.save(
-        {"model": agent.state_dict(), "nvec": agent.nvec.tolist(),
-         "use_gru": cfg.use_gru, "obs_dim": agent.trunk[0].in_features},
-        out / f"policy_seed{args.seed}.pt",
-    )
+    save_checkpoint(out / f"policy_seed{args.seed}.pt", agent, cfg.use_gru, stats)
     (out / f"history_seed{args.seed}.json").write_text(json.dumps(stats.history, indent=2))
 
     print(f"\nfinal stage : {stats.stage} ({stats.history[-1]['stage_name']})")

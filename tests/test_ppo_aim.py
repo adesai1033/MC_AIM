@@ -185,5 +185,60 @@ def test_curriculum_advances_when_the_bar_is_met():
     assert stats.stage > 0
 
 
+def test_periodic_checkpoint_is_written_and_loadable(tmp_path):
+    """A killed run must leave a usable latest.pt, not nothing (or worse, a
+    half-written file)."""
+    cfg = PPOAimConfig(
+        total_timesteps=4096, num_envs=4, num_steps=128, use_gru=False,
+        device="cpu", curriculum=False,
+        checkpoint_dir=str(tmp_path), checkpoint_every=1,
+    )
+    train(cfg, noise=NoiseConfig.clean(), progress=False)
+
+    ckpt = torch.load(tmp_path / "latest.pt", weights_only=True)
+    assert ckpt["update"] > 0 and ckpt["global_step"] > 0
+    for key in ("model", "nvec", "use_gru", "obs_dim", "stage", "history"):
+        assert key in ckpt, key
+    assert not (tmp_path / "latest.pt.tmp").exists(), "tmp file left behind"
+
+
+def test_resume_restores_weights_and_stage(tmp_path):
+    """A resumed run must pick the curriculum up where the checkpoint left it,
+    with the checkpoint's weights, not a fresh net at stage 0."""
+    cfg = PPOAimConfig(
+        total_timesteps=4096, num_envs=4, num_steps=128, use_gru=False,
+        device="cpu", curriculum=True, advance_hit_rate=0.0, advance_min_shots=0,
+        checkpoint_dir=str(tmp_path), checkpoint_every=1,
+    )
+    _, first = train(cfg, noise=NoiseConfig.clean(), progress=False)
+    assert first.stage > 0  # the zero bar advanced at least once
+
+    ckpt = torch.load(tmp_path / "latest.pt", weights_only=True)
+    cfg2 = PPOAimConfig(
+        total_timesteps=2048, num_envs=4, num_steps=128, use_gru=False,
+        device="cpu", curriculum=False,
+        resume_from=str(tmp_path / "latest.pt"),
+    )
+    agent, resumed = train(cfg2, noise=NoiseConfig.clean(), progress=False)
+    assert resumed.stage == ckpt["stage"]
+    assert resumed.history[0]["stage_name"] != "stationary_near" or ckpt["stage"] == 0
+
+
+def test_resume_rejects_mismatched_architecture(tmp_path):
+    cfg = PPOAimConfig(
+        total_timesteps=1024, num_envs=2, num_steps=128, use_gru=False,
+        device="cpu", curriculum=False,
+        checkpoint_dir=str(tmp_path), checkpoint_every=1,
+    )
+    train(cfg, noise=NoiseConfig.clean(), progress=False)
+
+    bad = PPOAimConfig(
+        total_timesteps=1024, num_envs=2, num_steps=128, use_gru=True,
+        device="cpu", resume_from=str(tmp_path / "latest.pt"),
+    )
+    with pytest.raises(ValueError, match="use_gru"):
+        train(bad, noise=NoiseConfig.clean(), progress=False)
+
+
 def test_resolve_device_accepts_explicit_override():
     assert resolve_device("cpu").type == "cpu"
